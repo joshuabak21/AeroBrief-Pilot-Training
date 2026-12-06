@@ -10,6 +10,8 @@ import streamlit as st
 
 from aviation_data import AIRPORTS, get_forecast, extract_forecast
 from site_theme import apply_theme, safety_note
+import time
+from functools import lru_cache
 
 st.set_page_config(page_title="AeroBrief | Flight Data Agent", page_icon="✈️", layout="wide")
 apply_theme()
@@ -21,8 +23,8 @@ st.caption("This is a Lab 4 work in progress. Do not use it for real flight deci
 
 
 
-@st.cache_data(ttl=900)
-def load_weather(lat, lon):
+@lru_cache(maxsize=32)
+def load_weather(lat, lon, time_block):
     return get_forecast(lat, lon)
 # This AI-assisted starter tool connects the agent to Lab 3's Open-Meteo data.
 def get_airport_forecast(airport: str, hours: int = 12) -> dict:
@@ -39,7 +41,10 @@ def get_airport_forecast(airport: str, hours: int = 12) -> dict:
 
     try:
         location = AIRPORTS[selected]
-        payload = load_weather(location["lat"], location["lon"])
+        payload = load_weather(
+                location["lat"],
+                location["lon"],
+                int(time.time() // 900))
         rows = extract_forecast(payload, hours=max(1, min(hours, 48)))
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         return {"error": f"{type(e).__name__}: {e}"}
