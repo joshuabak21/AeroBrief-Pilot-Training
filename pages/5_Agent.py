@@ -37,8 +37,8 @@ def get_airport_forecast(airport: str, hours: int = 12) -> dict:
         location = AIRPORTS[selected]
         payload = get_forecast(location["lat"], location["lon"])
         rows = extract_forecast(payload, hours=max(1, min(hours, 48)))
-    except (requests.RequestException, ValueError, KeyError, TypeError):
-        return {"error": "Could not load the weather forecast"}
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        return {"error": f"{type(e).__name__}: {e}"}
 
     # Make times text so the tool response can be displayed and sent to Gemini.
     for row in rows:
