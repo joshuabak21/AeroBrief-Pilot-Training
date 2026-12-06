@@ -218,8 +218,8 @@ if question:
                             })
                 st.markdown(answer)
                 show_steps(steps)
-            except Exception:
-                answer = "The agent couldn't respond. Check the API key or try again."
+            except Exception as e:
+                answer = f"{type(e).__name__}: {e}"
                 st.error(answer)
 
     st.session_state.flight_agent_messages.append(
