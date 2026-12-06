@@ -20,6 +20,10 @@ safety_note()
 st.caption("This is a Lab 4 work in progress. Do not use it for real flight decisions.")
 
 
+
+@st.cache_data(ttl=900)
+def load_weather(lat, lon):
+    return get_forecast(lat, lon)
 # This AI-assisted starter tool connects the agent to Lab 3's Open-Meteo data.
 def get_airport_forecast(airport: str, hours: int = 12) -> dict:
     """Get the next forecast hours for a training airport such as KATL or Atlanta."""
@@ -35,7 +39,7 @@ def get_airport_forecast(airport: str, hours: int = 12) -> dict:
 
     try:
         location = AIRPORTS[selected]
-        payload = get_forecast(location["lat"], location["lon"])
+        payload = load_weather(location["lat"], location["lon"])
         rows = extract_forecast(payload, hours=max(1, min(hours, 48)))
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         return {"error": f"{type(e).__name__}: {e}"}
