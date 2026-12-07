@@ -1,7 +1,7 @@
 """AeroBrief Lab 4 flight data agent.
 
 AI-assisted: forecast lookup, wind and cloud summaries, chat and tool display.
-Two extra tools are reserved for the lab partner.
+AI-assisted additions: airport comparison, runway report, integration and layout.
 """
 
 import os
@@ -12,7 +12,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from aviation_data import AIRPORTS, get_forecast, extract_forecast
+from aviation_data import AIRPORTS, get_forecast, extract_forecast, wind_components
 from site_theme import apply_theme, safety_note
 
 st.set_page_config(page_title="AeroBrief | Flight Data Agent", page_icon="✈️", layout="wide")
@@ -21,7 +21,7 @@ apply_theme()
 st.title("Flight Data Agent")
 st.write("Ask about modeled weather forecasts at our training airports.")
 safety_note()
-st.caption("This is a Lab 4 work in progress. Do not use it for real flight decisions.")
+st.caption("Explore modeled forecasts with five data tools. Educational use only.")
 
 
 # Cache weather requests using plain Python, not Streamlit caching.
@@ -130,10 +130,56 @@ def get_cloud_summary(airport: str, hours: int = 12) -> dict:
     }
 
 
-# TODO (AI assistance allowed):
-# 1. compare_airports(airport_one, airport_two, hours)
-# 2. runway_wind_report(airport, runway_heading)
-# Add type hints and docstrings. Register both in tools=[...] below.
+# AI-assisted extra tool: airport comparison using existing forecast data.
+def compare_airports(airport_one: str, airport_two: str, hours: int = 12) -> dict:
+    """Compare two training airports over the next requested forecast hours."""
+    comparisons = []
+    for airport in (airport_one, airport_two):
+        forecast = get_airport_forecast(airport, hours)
+        if "error" in forecast:
+            return {"airport_requested": airport, **forecast}
+        rows = forecast["rows"]
+        summary = {"Airport": forecast["airport"], "Hours": len(rows)}
+        for field, label, operation in (
+            ("Wind (kt)", "Maximum wind (kt)", max),
+            ("Gust (kt)", "Maximum gust (kt)", max),
+            ("Rain chance (%)", "Maximum rain chance (%)", max),
+            ("Visibility (sm)", "Minimum visibility (sm)", min),
+            ("Cloud cover (%)", "Average cloud cover (%)", lambda values: sum(values) / len(values)),
+        ):
+            values = [row[field] for row in rows if row.get(field) is not None]
+            summary[label] = round(operation(values), 2) if values else None
+        comparisons.append(summary)
+    return {"airport": "Airport comparison", "source": "Open-Meteo model forecast",
+            "rows": comparisons}
+
+
+# AI-assisted extra tool: runway wind components for a supplied true heading.
+def runway_wind_report(airport: str, runway_heading: float, hours: int = 12) -> dict:
+    """Estimate hourly headwind and absolute crosswind for a true-north runway heading in degrees."""
+    if not 0 <= runway_heading <= 360:
+        return {"error": "Runway heading must be between 0 and 360 degrees true."}
+    forecast = get_airport_forecast(airport, hours)
+    if "error" in forecast:
+        return forecast
+    rows = []
+    for row in forecast["rows"]:
+        speed = row.get("Wind (kt)")
+        direction = row.get("Wind direction (°)")
+        headwind, crosswind = None, None
+        if speed is not None and direction is not None:
+            headwind, crosswind = wind_components(speed, direction, runway_heading)
+        rows.append({
+            "Local time": row["Local time"],
+            "Runway heading (° true)": runway_heading,
+            "Wind (kt)": speed,
+            "Wind direction (° true)": direction,
+            "Headwind (kt)": round(headwind, 2) if headwind is not None else None,
+            "Crosswind (kt)": round(crosswind, 2) if crosswind is not None else None,
+        })
+    return {"airport": forecast["airport"], "source": forecast["source"],
+            "note": "Negative headwind means tailwind; modeled values, not operational advice.",
+            "rows": rows}
 
 
 api_key = os.environ.get("GOOGLE_API_KEY", "")
@@ -157,22 +203,29 @@ def show_steps(steps):
     """Show which tools ran and display their returned data."""
     if not steps:
         return
+    # AI-assisted layout: separate actual calls and results into tabs.
     with st.expander("Tools used and results"):
-        for part in steps:
-            if part["kind"] == "call":
-                st.write("Tool called:", part["name"])
-            else:
+        calls_tab, results_tab = st.tabs(["Agent Steps", "Results"])
+        with calls_tab:
+            for part in steps:
+                if part["kind"] == "call":
+                    st.write("Tool called:", part["name"])
+        with results_tab:
+            for part in steps:
+                if part["kind"] != "result":
+                    continue
                 st.write("Result from:", part["name"])
                 content = part["content"]
                 if isinstance(content, dict) and isinstance(content.get("rows"), list):
                     st.write(content.get("airport", "Forecast"))
-                    st.dataframe(pd.DataFrame(content["rows"]), use_container_width=True)
+                    frame = pd.DataFrame(content["rows"])
+                    st.dataframe(frame, use_container_width=True, hide_index=True)
+                    if content.get("note"):
+                        st.caption(content["note"])
+                    if "Local time" in frame.columns and "Crosswind (kt)" in frame.columns:
+                        st.line_chart(frame.set_index("Local time")[["Crosswind (kt)"]])
                 elif isinstance(content, dict):
-                    st.dataframe(
-                        pd.DataFrame([content]),
-                        use_container_width=True,
-                        hide_index=True,
-                    )
+                    st.dataframe(pd.DataFrame([content]), use_container_width=True, hide_index=True)
                 else:
                     st.write(content)
 
@@ -210,11 +263,11 @@ if question:
                         "Use the available tools when asked for forecasts, winds or clouds. "
                         "Only discuss modeled data returned by the tools. "
                         "Do not invent weather values or give go/no-go flight advice. "
-                        "Airport comparisons and runway-specific reports are not ready yet. "
+                        "Use compare_airports for comparisons and runway_wind_report for true-heading wind estimates. "
                         "If asked for a tool that does not exist, say it is not ready."
                     ),
-                    tools=[get_airport_forecast, get_wind_summary, get_cloud_summary],
-                    #TODO: add compare_airports, runway_wind_report here.
+                    tools=[get_airport_forecast, get_wind_summary, get_cloud_summary,
+                           compare_airports, runway_wind_report],
                 )
                 with st.spinner("Checking the forecast..."):
                     result = agent.run_sync(
